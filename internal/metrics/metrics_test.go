@@ -21,6 +21,7 @@ func (m *mockStore) Snapshot() []scanner.ImageState {
 }
 
 func TestCollectorEmptyStore(t *testing.T) {
+	t.Parallel()
 	var active atomic.Int64
 	c := NewCollector(&mockStore{}, &active, func() int { return 0 }, func() time.Time { return time.Time{} })
 
@@ -37,6 +38,7 @@ func TestCollectorEmptyStore(t *testing.T) {
 }
 
 func TestCollectorWithScannedImage(t *testing.T) {
+	t.Parallel()
 	store := &mockStore{
 		states: []scanner.ImageState{
 			{
@@ -78,6 +80,7 @@ vordr_images_scanned 1
 }
 
 func TestCollectorPendingImageNoVulnMetrics(t *testing.T) {
+	t.Parallel()
 	store := &mockStore{
 		states: []scanner.ImageState{
 			{

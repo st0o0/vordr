@@ -3,6 +3,7 @@ package scanner
 import "testing"
 
 func TestMeetsThreshold(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		severity, threshold string
 		want                bool

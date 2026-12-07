@@ -13,6 +13,7 @@ func ref(image, tag string) scanner.ImageRef {
 }
 
 func TestAddNewImage(t *testing.T) {
+	t.Parallel()
 	s := New()
 	isNew := s.Add(ref("nginx", "latest"), "web")
 	if !isNew {
@@ -32,6 +33,7 @@ func TestAddNewImage(t *testing.T) {
 }
 
 func TestAddExistingImage(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web1")
 	isNew := s.Add(ref("nginx", "latest"), "web2")
@@ -46,6 +48,7 @@ func TestAddExistingImage(t *testing.T) {
 }
 
 func TestAddDuplicateContainer(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web")
 	s.Add(ref("nginx", "latest"), "web")
@@ -57,6 +60,7 @@ func TestAddDuplicateContainer(t *testing.T) {
 }
 
 func TestRemoveLastContainer(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web")
 	s.Remove("web")
@@ -68,6 +72,7 @@ func TestRemoveLastContainer(t *testing.T) {
 }
 
 func TestRemoveOneOfMultiple(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web1")
 	s.Add(ref("nginx", "latest"), "web2")
@@ -83,6 +88,7 @@ func TestRemoveOneOfMultiple(t *testing.T) {
 }
 
 func TestSetScanningAndUpdate(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web")
 
@@ -131,6 +137,7 @@ func TestSetScanningAndUpdate(t *testing.T) {
 }
 
 func TestSetError(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web")
 	s.SetScanning("nginx:latest")
@@ -146,6 +153,7 @@ func TestSetError(t *testing.T) {
 }
 
 func TestSnapshotIsolation(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web")
 
@@ -159,6 +167,7 @@ func TestSnapshotIsolation(t *testing.T) {
 }
 
 func TestImages(t *testing.T) {
+	t.Parallel()
 	s := New()
 	s.Add(ref("nginx", "latest"), "web")
 	s.Add(ref("grafana/grafana", "13.3.0"), "grafana")
@@ -169,7 +178,67 @@ func TestImages(t *testing.T) {
 	}
 }
 
+func TestGetExistingKey(t *testing.T) {
+	t.Parallel()
+	s := New()
+	s.Add(ref("nginx", "latest"), "web")
+
+	state, ok := s.Get("nginx:latest")
+	if !ok {
+		t.Fatal("expected ok=true for existing key")
+	}
+	if state.Ref.Image != "nginx" || state.Ref.Tag != "latest" {
+		t.Fatalf("expected nginx:latest, got %s:%s", state.Ref.Image, state.Ref.Tag)
+	}
+	if state.Status != scanner.Pending {
+		t.Fatalf("expected Pending, got %v", state.Status)
+	}
+}
+
+func TestGetMissingKey(t *testing.T) {
+	t.Parallel()
+	s := New()
+	s.Add(ref("nginx", "latest"), "web")
+
+	_, ok := s.Get("redis:7")
+	if ok {
+		t.Fatal("expected ok=false for missing key")
+	}
+}
+
+func TestGetEmptyStore(t *testing.T) {
+	t.Parallel()
+	s := New()
+
+	_, ok := s.Get("nginx:latest")
+	if ok {
+		t.Fatal("expected ok=false for empty store")
+	}
+}
+
+func TestGetReturnsPreviousVulnIDs(t *testing.T) {
+	t.Parallel()
+	s := New()
+	s.Add(ref("nginx", "latest"), "web")
+	s.SetScanning("nginx:latest")
+
+	vulns := []scanner.Vulnerability{{ID: "CVE-2024-0001", Severity: "HIGH"}}
+	s.UpdateResult("nginx:latest", map[string]int{"HIGH": 1}, nil, vulns, time.Second)
+
+	vulns2 := []scanner.Vulnerability{{ID: "CVE-2024-0002", Severity: "CRITICAL"}}
+	s.UpdateResult("nginx:latest", map[string]int{"CRITICAL": 1}, nil, vulns2, time.Second)
+
+	state, ok := s.Get("nginx:latest")
+	if !ok {
+		t.Fatal("expected ok=true")
+	}
+	if !state.PreviousVulnIDs["CVE-2024-0001"] {
+		t.Fatal("expected PreviousVulnIDs to contain CVE-2024-0001")
+	}
+}
+
 func TestConcurrentAccess(t *testing.T) {
+	t.Parallel()
 	s := New()
 	var wg sync.WaitGroup
 

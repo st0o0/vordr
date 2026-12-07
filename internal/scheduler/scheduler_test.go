@@ -12,6 +12,7 @@ import (
 )
 
 func TestSchedulerRescan(t *testing.T) {
+	t.Parallel()
 	s := store.New()
 	s.Add(scanner.ImageRef{Image: "nginx", Tag: "latest"}, "web")
 	s.Add(scanner.ImageRef{Image: "grafana/grafana", Tag: "13.3.0"}, "grafana")

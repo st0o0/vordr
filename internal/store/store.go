@@ -166,6 +166,30 @@ func (s *Store) Snapshot() []scanner.ImageState {
 	return out
 }
 
+func (s *Store) Get(key string) (scanner.ImageState, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	e, ok := s.images[key]
+	if !ok {
+		return scanner.ImageState{}, false
+	}
+
+	state := scanner.ImageState{
+		Ref:    e.ref,
+		Status: e.status,
+	}
+
+	if e.previousVulnIDs != nil {
+		state.PreviousVulnIDs = make(map[string]bool, len(e.previousVulnIDs))
+		for k, v := range e.previousVulnIDs {
+			state.PreviousVulnIDs[k] = v
+		}
+	}
+
+	return state, true
+}
+
 func (s *Store) Images() []scanner.ImageRef {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

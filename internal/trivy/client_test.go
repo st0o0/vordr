@@ -1,11 +1,11 @@
 package trivy
 
 import (
-	"encoding/json"
 	"testing"
 )
 
 func TestNewCLIStandaloneArgs(t *testing.T) {
+	t.Parallel()
 	cli := NewCLI("/cache", 5*60000000000, "")
 	if cli.serverURL != "" {
 		t.Errorf("expected empty serverURL, got %q", cli.serverURL)
@@ -16,14 +16,16 @@ func TestNewCLIStandaloneArgs(t *testing.T) {
 }
 
 func TestNewCLIServerArgs(t *testing.T) {
+	t.Parallel()
 	cli := NewCLI("/cache", 5*60000000000, "http://trivy:4954")
 	if cli.serverURL != "http://trivy:4954" {
 		t.Errorf("expected serverURL http://trivy:4954, got %q", cli.serverURL)
 	}
 }
 
-func TestParseTrivyOutput(t *testing.T) {
-	raw := `{
+func TestParseReportValid(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
 		"SchemaVersion": 2,
 		"ArtifactName": "nginx:latest",
 		"Results": [{
@@ -36,36 +38,11 @@ func TestParseTrivyOutput(t *testing.T) {
 				{"Severity": "", "FixedVersion": ""}
 			]
 		}]
-	}`
+	}`)
 
-	var report trivyReport
-	if err := json.Unmarshal([]byte(raw), &report); err != nil {
-		t.Fatalf("parse error: %v", err)
-	}
-
-	result := &ScanResult{
-		Counts:  make(map[string]int),
-		Fixable: make(map[string]int),
-	}
-
-	for _, r := range report.Results {
-		for _, v := range r.Vulnerabilities {
-			sev := v.Severity
-			if sev == "" {
-				sev = "UNKNOWN"
-			}
-			result.Counts[sev]++
-			if v.FixedVersion != "" {
-				result.Fixable[sev]++
-			}
-			result.Vulnerabilities = append(result.Vulnerabilities, Vulnerability{
-				ID:               v.VulnerabilityID,
-				PkgName:          v.PkgName,
-				InstalledVersion: v.InstalledVersion,
-				FixedVersion:     v.FixedVersion,
-				Severity:         sev,
-			})
-		}
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if len(result.Vulnerabilities) != 5 {
@@ -99,60 +76,36 @@ func TestParseTrivyOutput(t *testing.T) {
 	}
 }
 
-func TestParseTrivyEmptyResults(t *testing.T) {
-	raw := `{"SchemaVersion": 2, "Results": [{"Vulnerabilities": null}]}`
+func TestParseReportEmptyResults(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{"SchemaVersion": 2, "Results": [{"Vulnerabilities": null}]}`)
 
-	var report trivyReport
-	if err := json.Unmarshal([]byte(raw), &report); err != nil {
-		t.Fatalf("parse error: %v", err)
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 
-	result := &ScanResult{
-		Counts:  make(map[string]int),
-		Fixable: make(map[string]int),
+	if len(result.Vulnerabilities) != 0 {
+		t.Fatalf("expected 0 vulnerabilities, got %d", len(result.Vulnerabilities))
 	}
-
-	for _, r := range report.Results {
-		for _, v := range r.Vulnerabilities {
-			result.Counts[v.Severity]++
-		}
-	}
-
 	if len(result.Counts) != 0 {
 		t.Fatalf("expected empty counts, got %v", result.Counts)
 	}
 }
 
-func TestParseTrivyMultipleResults(t *testing.T) {
-	raw := `{
+func TestParseReportMultipleResults(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
 		"SchemaVersion": 2,
 		"Results": [
 			{"Vulnerabilities": [{"Severity": "CRITICAL", "FixedVersion": "1.0"}]},
 			{"Vulnerabilities": [{"Severity": "CRITICAL", "FixedVersion": ""}, {"Severity": "LOW", "FixedVersion": ""}]}
 		]
-	}`
+	}`)
 
-	var report trivyReport
-	if err := json.Unmarshal([]byte(raw), &report); err != nil {
-		t.Fatalf("parse error: %v", err)
-	}
-
-	result := &ScanResult{
-		Counts:  make(map[string]int),
-		Fixable: make(map[string]int),
-	}
-
-	for _, r := range report.Results {
-		for _, v := range r.Vulnerabilities {
-			sev := v.Severity
-			if sev == "" {
-				sev = "UNKNOWN"
-			}
-			result.Counts[sev]++
-			if v.FixedVersion != "" {
-				result.Fixable[sev]++
-			}
-		}
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 
 	if result.Counts["CRITICAL"] != 2 {
@@ -160,5 +113,103 @@ func TestParseTrivyMultipleResults(t *testing.T) {
 	}
 	if result.Fixable["CRITICAL"] != 1 {
 		t.Fatalf("expected fixable CRITICAL=1, got %d", result.Fixable["CRITICAL"])
+	}
+	if len(result.Vulnerabilities) != 3 {
+		t.Fatalf("expected 3 vulnerabilities, got %d", len(result.Vulnerabilities))
+	}
+}
+
+func TestParseReportUnknownSeverity(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
+		"Results": [{
+			"Vulnerabilities": [
+				{"VulnerabilityID": "CVE-2024-9999", "Severity": "SUPERCRITICAL"}
+			]
+		}]
+	}`)
+
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Counts["SUPERCRITICAL"] != 1 {
+		t.Fatalf("expected SUPERCRITICAL=1, got %d", result.Counts["SUPERCRITICAL"])
+	}
+	if result.Vulnerabilities[0].Severity != "SUPERCRITICAL" {
+		t.Fatalf("expected SUPERCRITICAL, got %q", result.Vulnerabilities[0].Severity)
+	}
+}
+
+func TestParseReportMalformedJSON(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{not valid json`)
+
+	_, err := parseReport(raw)
+	if err == nil {
+		t.Fatal("expected error for malformed JSON")
+	}
+}
+
+func TestParseReportMissingOptionalFields(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
+		"Results": [{
+			"Vulnerabilities": [
+				{"VulnerabilityID": "CVE-2024-0001", "Severity": "HIGH"}
+			]
+		}]
+	}`)
+
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	v := result.Vulnerabilities[0]
+	if v.PkgName != "" {
+		t.Fatalf("expected empty PkgName, got %q", v.PkgName)
+	}
+	if v.InstalledVersion != "" {
+		t.Fatalf("expected empty InstalledVersion, got %q", v.InstalledVersion)
+	}
+	if v.FixedVersion != "" {
+		t.Fatalf("expected empty FixedVersion, got %q", v.FixedVersion)
+	}
+}
+
+func TestParseReportEmptySeverityBecomesUnknown(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
+		"Results": [{
+			"Vulnerabilities": [{"VulnerabilityID": "CVE-2024-0001", "Severity": ""}]
+		}]
+	}`)
+
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result.Vulnerabilities[0].Severity != "UNKNOWN" {
+		t.Fatalf("expected UNKNOWN, got %q", result.Vulnerabilities[0].Severity)
+	}
+	if result.Counts["UNKNOWN"] != 1 {
+		t.Fatalf("expected UNKNOWN=1, got %d", result.Counts["UNKNOWN"])
+	}
+}
+
+func TestParseReportEmptyResultsArray(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{"Results": []}`)
+
+	result, err := parseReport(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(result.Vulnerabilities) != 0 {
+		t.Fatalf("expected 0 vulnerabilities, got %d", len(result.Vulnerabilities))
 	}
 }

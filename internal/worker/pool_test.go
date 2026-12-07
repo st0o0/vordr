@@ -21,6 +21,7 @@ func (m *mockScanner) Scan(_ context.Context, _ string) (*trivy.ScanResult, erro
 }
 
 func TestPoolScanSuccess(t *testing.T) {
+	t.Parallel()
 	s := store.New()
 	ref := scanner.ImageRef{Image: "nginx", Tag: "latest"}
 	s.Add(ref, "web")
@@ -33,7 +34,14 @@ func TestPoolScanSuccess(t *testing.T) {
 		Fixable: map[string]int{"HIGH": 1},
 	}}
 
-	pool := NewPool(1, scanCh, s, mock, "HIGH", nil, discardLogger())
+	pool := NewPool(PoolConfig{
+		Workers:       1,
+		ScanCh:        scanCh,
+		Store:         s,
+		Scanner:       mock,
+		AlertSeverity: "HIGH",
+		Logger:        discardLogger(),
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -60,6 +68,7 @@ func TestPoolScanSuccess(t *testing.T) {
 }
 
 func TestPoolScanError(t *testing.T) {
+	t.Parallel()
 	s := store.New()
 	ref := scanner.ImageRef{Image: "nginx", Tag: "latest"}
 	s.Add(ref, "web")
@@ -69,7 +78,14 @@ func TestPoolScanError(t *testing.T) {
 
 	mock := &mockScanner{err: fmt.Errorf("trivy failed")}
 
-	pool := NewPool(1, scanCh, s, mock, "HIGH", nil, discardLogger())
+	pool := NewPool(PoolConfig{
+		Workers:       1,
+		ScanCh:        scanCh,
+		Store:         s,
+		Scanner:       mock,
+		AlertSeverity: "HIGH",
+		Logger:        discardLogger(),
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

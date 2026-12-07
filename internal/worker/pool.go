@@ -18,6 +18,16 @@ type Scanner interface {
 	Scan(ctx context.Context, imageRef string) (*trivy.ScanResult, error)
 }
 
+type PoolConfig struct {
+	Workers       int
+	ScanCh        <-chan scanner.ImageRef
+	Store         *store.Store
+	Scanner       Scanner
+	AlertSeverity string
+	RetryQueue    *retry.Queue
+	Logger        *slog.Logger
+}
+
 type Pool struct {
 	workers       int
 	scanCh        <-chan scanner.ImageRef
@@ -29,15 +39,15 @@ type Pool struct {
 	logger        *slog.Logger
 }
 
-func NewPool(workers int, scanCh <-chan scanner.ImageRef, s *store.Store, sc Scanner, alertSeverity string, retryQueue *retry.Queue, logger *slog.Logger) *Pool {
+func NewPool(cfg PoolConfig) *Pool {
 	return &Pool{
-		workers:       workers,
-		scanCh:        scanCh,
-		store:         s,
-		scanner:       sc,
-		alertSeverity: alertSeverity,
-		retryQueue:    retryQueue,
-		logger:        logger,
+		workers:       cfg.Workers,
+		scanCh:        cfg.ScanCh,
+		store:         cfg.Store,
+		scanner:       cfg.Scanner,
+		alertSeverity: cfg.AlertSeverity,
+		retryQueue:    cfg.RetryQueue,
+		logger:        cfg.Logger,
 	}
 }
 
@@ -103,14 +113,7 @@ func (p *Pool) scan(ctx context.Context, ref scanner.ImageRef) {
 		p.retryQueue.Reset(key)
 	}
 
-	// Delta detection
-	for _, img := range p.store.Snapshot() {
-		if img.Ref.String() != key {
-			continue
-		}
-		if img.PreviousVulnIDs == nil {
-			break
-		}
+	if img, ok := p.store.Get(key); ok && img.PreviousVulnIDs != nil {
 		var newCVEs []string
 		var alertWorthy int
 		for _, v := range vulns {
@@ -125,7 +128,6 @@ func (p *Pool) scan(ctx context.Context, ref scanner.ImageRef) {
 			p.logger.Warn("new CVEs detected", "event", "new_cves_detected",
 				"image", key, "new_count", len(newCVEs), "alert_worthy", alertWorthy, "cves", newCVEs)
 		}
-		break
 	}
 
 	p.logger.Info("scan complete", "event", "scan_completed", "image", key, "duration", duration, "counts", result.Counts)

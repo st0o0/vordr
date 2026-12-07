@@ -9,6 +9,7 @@ import (
 )
 
 func TestDBCheckerDisabledReturnsImmediately(t *testing.T) {
+	t.Parallel()
 	checker := NewDBChecker("/tmp", time.Hour, slog.Default(), false)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -23,6 +24,7 @@ func TestDBCheckerDisabledReturnsImmediately(t *testing.T) {
 }
 
 func TestParseVersionOutput(t *testing.T) {
+	t.Parallel()
 	raw := `{"Version":"0.76.1","VulnerabilityDB":{"Version":2,"UpdatedAt":"2026-11-03T13:13:42.304243913Z"}}`
 	var ver versionOutput
 	if err := json.Unmarshal([]byte(raw), &ver); err != nil {

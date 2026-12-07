@@ -10,6 +10,7 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestShouldExclude(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		patterns []string
@@ -35,6 +36,7 @@ func TestShouldExclude(t *testing.T) {
 }
 
 func TestLoadExcludeImages(t *testing.T) {
+	t.Parallel()
 	cfg, err := Load(env(map[string]string{"VORDR_EXCLUDE_IMAGES": "nginx:*, redis:7 ,, postgres:*"}))
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +56,7 @@ func TestLoadExcludeImages(t *testing.T) {
 }
 
 func TestLoadTrivyServerURL(t *testing.T) {
+	t.Parallel()
 	cfg, err := Load(env(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +75,7 @@ func TestLoadTrivyServerURL(t *testing.T) {
 }
 
 func TestLoadAlertSeverity(t *testing.T) {
+	t.Parallel()
 	cfg, err := Load(env(nil))
 	if err != nil {
 		t.Fatal(err)

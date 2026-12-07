@@ -1,12 +1,20 @@
 package watcher
 
 import (
+	"context"
+	"fmt"
 	"testing"
+	"time"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/events"
 
 	"github.com/st0o0/vordr/internal/scanner"
+	"github.com/st0o0/vordr/internal/store"
 )
 
 func TestParseImageRef(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input string
 		want  scanner.ImageRef
@@ -30,5 +38,247 @@ func TestParseImageRef(t *testing.T) {
 				t.Errorf("ParseImageRef(%q) = %v, want %v", tt.input, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestInitialListingSendsImages(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+		{Image: "grafana/grafana:13.3.0", ImageID: "sha256:bbb222", Names: []string{"/grafana"}},
+		{Image: "redis:7", ImageID: "sha256:ccc333", Names: []string{"/cache"}},
+	}
+
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+
+	_ = w.Run(ctx)
+
+	close(scanCh)
+	var refs []scanner.ImageRef
+	for r := range scanCh {
+		refs = append(refs, r)
+	}
+
+	if len(refs) != 3 {
+		t.Fatalf("expected 3 images sent to scanCh, got %d", len(refs))
+	}
+}
+
+func TestExcludedImagesSkipped(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+		{Image: "grafana/grafana:13.3.0", ImageID: "sha256:bbb222", Names: []string{"/grafana"}},
+	}
+
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	exclude := func(image string) bool { return image == "grafana/grafana:13.3.0" }
+	w := New(mock, st, scanCh, 0, exclude, discardLogger())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+
+	_ = w.Run(ctx)
+
+	close(scanCh)
+	var refs []scanner.ImageRef
+	for r := range scanCh {
+		refs = append(refs, r)
+	}
+
+	if len(refs) != 1 {
+		t.Fatalf("expected 1 image (excluded grafana), got %d", len(refs))
+	}
+	if refs[0].Image != "nginx" {
+		t.Fatalf("expected nginx, got %s", refs[0].Image)
+	}
+}
+
+func TestStartEventNewImage(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go func() {
+		mock.messages <- events.Message{
+			Action: events.ActionStart,
+			Actor: events.Actor{
+				ID:         "container123abc",
+				Attributes: map[string]string{"name": "web", "image": "nginx:1.25"},
+			},
+		}
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+
+	_ = w.Run(ctx)
+
+	close(scanCh)
+	var refs []scanner.ImageRef
+	for r := range scanCh {
+		refs = append(refs, r)
+	}
+
+	if len(refs) != 1 {
+		t.Fatalf("expected 1 image from start event, got %d", len(refs))
+	}
+	if refs[0].Image != "nginx" || refs[0].Tag != "1.25" {
+		t.Fatalf("expected nginx:1.25, got %s:%s", refs[0].Image, refs[0].Tag)
+	}
+}
+
+func TestStartEventKnownImageDeduplicated(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web1"}},
+	}
+
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		mock.messages <- events.Message{
+			Action: events.ActionStart,
+			Actor: events.Actor{
+				ID:         "container456def",
+				Attributes: map[string]string{"name": "web2", "image": "nginx:1.25"},
+			},
+		}
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+
+	_ = w.Run(ctx)
+
+	close(scanCh)
+	var refs []scanner.ImageRef
+	for r := range scanCh {
+		refs = append(refs, r)
+	}
+
+	if len(refs) != 1 {
+		t.Fatalf("expected 1 image (deduplicated), got %d", len(refs))
+	}
+}
+
+func TestDieEventRemovesContainer(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+	}
+
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		mock.messages <- events.Message{
+			Action: events.ActionDie,
+			Actor: events.Actor{
+				ID:         "container123abc",
+				Attributes: map[string]string{"name": "web", "image": "nginx:1.25"},
+			},
+		}
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+
+	_ = w.Run(ctx)
+
+	snap := st.Snapshot()
+	if len(snap) != 0 {
+		t.Fatalf("expected 0 images after die event, got %d", len(snap))
+	}
+}
+
+func TestEventStreamErrorPropagates(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	expectedErr := fmt.Errorf("connection lost")
+
+	go func() {
+		mock.errCh <- expectedErr
+	}()
+
+	err := w.Run(ctx)
+	if err == nil {
+		t.Fatal("expected error from event stream")
+	}
+	if err.Error() != expectedErr.Error() {
+		t.Fatalf("expected %q, got %q", expectedErr, err)
+	}
+}
+
+func TestContextCancellationExitsCleanly(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+
+	w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	done := make(chan error, 1)
+	go func() {
+		done <- w.Run(ctx)
+	}()
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected nil error on cancellation, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not exit after context cancellation")
 	}
 }

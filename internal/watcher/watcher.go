@@ -13,8 +13,14 @@ import (
 	"github.com/st0o0/vordr/internal/store"
 )
 
+type DockerClient interface {
+	ContainerList(ctx context.Context, options client.ContainerListOptions) (client.ContainerListResult, error)
+	Events(ctx context.Context, options client.EventsListOptions) client.EventsResult
+	ContainerInspect(ctx context.Context, containerID string, options client.ContainerInspectOptions) (client.ContainerInspectResult, error)
+}
+
 type Watcher struct {
-	docker  client.APIClient
+	docker  DockerClient
 	store   *store.Store
 	scanCh  chan<- scanner.ImageRef
 	stagger time.Duration
@@ -22,7 +28,7 @@ type Watcher struct {
 	logger  *slog.Logger
 }
 
-func New(docker client.APIClient, s *store.Store, scanCh chan<- scanner.ImageRef, stagger time.Duration, exclude func(string) bool, logger *slog.Logger) *Watcher {
+func New(docker DockerClient, s *store.Store, scanCh chan<- scanner.ImageRef, stagger time.Duration, exclude func(string) bool, logger *slog.Logger) *Watcher {
 	return &Watcher{
 		docker:  docker,
 		store:   s,

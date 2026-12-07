@@ -11,6 +11,7 @@ import (
 )
 
 func TestDetailsHandlerAllImages(t *testing.T) {
+	t.Parallel()
 	store := &mockStore{
 		states: []scanner.ImageState{
 			{
@@ -48,6 +49,7 @@ func TestDetailsHandlerAllImages(t *testing.T) {
 }
 
 func TestDetailsHandlerFilterByImage(t *testing.T) {
+	t.Parallel()
 	store := &mockStore{
 		states: []scanner.ImageState{
 			{
@@ -84,6 +86,7 @@ func TestDetailsHandlerFilterByImage(t *testing.T) {
 }
 
 func TestDetailsHandlerNotFound(t *testing.T) {
+	t.Parallel()
 	store := &mockStore{states: []scanner.ImageState{}}
 
 	handler := detailsHandler(store)
@@ -97,6 +100,7 @@ func TestDetailsHandlerNotFound(t *testing.T) {
 }
 
 func TestDetailsHandlerEmptyStore(t *testing.T) {
+	t.Parallel()
 	store := &mockStore{}
 
 	handler := detailsHandler(store)

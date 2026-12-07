@@ -61,7 +61,15 @@ func main() {
 	trivyClient := trivy.NewCLI(cfg.TrivyCacheDir, cfg.TrivyTimeout, cfg.TrivyServerURL)
 	dbChecker := trivy.NewDBChecker(cfg.TrivyCacheDir, 30*time.Minute, logger, cfg.TrivyServerURL == "")
 	retryQueue := retry.New(scanCh, cfg.RetryMaxBackoff, logger)
-	pool := worker.NewPool(cfg.ScanWorkers, scanCh, st, trivyClient, cfg.AlertSeverity, retryQueue, logger)
+	pool := worker.NewPool(worker.PoolConfig{
+		Workers:       cfg.ScanWorkers,
+		ScanCh:        scanCh,
+		Store:         st,
+		Scanner:       trivyClient,
+		AlertSeverity: cfg.AlertSeverity,
+		RetryQueue:    retryQueue,
+		Logger:        logger,
+	})
 	w := watcher.New(dockerClient, st, scanCh, cfg.ScanStagger, cfg.ShouldExclude, logger)
 	sched := scheduler.New(cfg.ScanInterval, st, scanCh, cfg.ShouldExclude, logger)
 

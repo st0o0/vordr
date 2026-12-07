@@ -10,6 +10,7 @@ import (
 )
 
 func TestBackoffEscalation(t *testing.T) {
+	t.Parallel()
 	scanCh := make(chan scanner.ImageRef, 10)
 	q := New(scanCh, 15*time.Minute, discardLogger())
 	ref := scanner.ImageRef{Image: "nginx", Tag: "latest"}
@@ -37,6 +38,7 @@ func TestBackoffEscalation(t *testing.T) {
 }
 
 func TestBackoffMaxCap(t *testing.T) {
+	t.Parallel()
 	scanCh := make(chan scanner.ImageRef, 10)
 	q := New(scanCh, 2*time.Minute, discardLogger())
 	ref := scanner.ImageRef{Image: "nginx", Tag: "latest"}

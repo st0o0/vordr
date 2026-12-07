@@ -10,6 +10,7 @@ import (
 )
 
 func TestHandler_ServesHTML(t *testing.T) {
+	t.Parallel()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 

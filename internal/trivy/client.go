@@ -79,8 +79,12 @@ func (c *CLI) Scan(ctx context.Context, imageRef string) (*ScanResult, error) {
 		return nil, fmt.Errorf("trivy exec: %w", err)
 	}
 
+	return parseReport(out)
+}
+
+func parseReport(data []byte) (*ScanResult, error) {
 	var report trivyReport
-	if err := json.Unmarshal(out, &report); err != nil {
+	if err := json.Unmarshal(data, &report); err != nil {
 		return nil, fmt.Errorf("parse trivy output: %w", err)
 	}
 
