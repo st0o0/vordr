@@ -16,7 +16,9 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -o /vordr ./cmd/vordr
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
-RUN apk add --no-cache ca-certificates
+# apk upgrade pulls Alpine security fixes that are newer than the pinned base image digest.
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 LABEL org.opencontainers.image.title="vordr" \
       org.opencontainers.image.description="Lightweight CVE scanner for homelab Docker stacks" \
       org.opencontainers.image.source="https://github.com/st0o0/vordr" \
