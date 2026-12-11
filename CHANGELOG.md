@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.1.1](https://github.com/st0o0/vordr/compare/v0.1.0...v0.1.1) (2026-12-11)
+
+
+### Features
+
+* add embedded web dashboard on GET / ([2c8662a](https://github.com/st0o0/vordr/commit/2c8662ab75737731e3f770c54bee3486179c2493))
+* extract parseReport, narrow docker interface, add PoolConfig and store.Get ([4978e7f](https://github.com/st0o0/vordr/commit/4978e7f00c3077f64a1e990393213bb6eaead3b8))
+* report db age in server mode, retry per image, keep results across container restarts ([8769c61](https://github.com/st0o0/vordr/commit/8769c617e2d3dd0d08ef91f784c763b66b3fd8cb))
+
+
+### Bug Fixes
+
+* **docker:** apply alpine security upgrades in runtime image ([3de5768](https://github.com/st0o0/vordr/commit/3de5768755c56899c98877afbde2ad219745f8c9))
+* **security:** add trivy.yaml with DS-0002 skip and wire trivy-config ([92197f0](https://github.com/st0o0/vordr/commit/92197f0fd386ea3f78511446dc08cbc1b327ece1))
+* **security:** use .trivyignore for DS-0002 skip instead of trivy.yaml ([ce7dddc](https://github.com/st0o0/vordr/commit/ce7dddcef417f03b78dfbf8c614b81afd30581e8))
+
+
+### Refactoring
+
+* **security:** remove unused trivy.yaml placeholder ([531eb24](https://github.com/st0o0/vordr/commit/531eb240338296acbc9b2ac7acf9c39473a46ba0))
+
 ## 0.1.0 (2026-11-19)
 
 
