@@ -57,9 +57,20 @@ func main() {
 	startTime := time.Now()
 	scanCh := make(chan scanner.ImageRef, 2*cfg.ScanWorkers)
 
-	st := store.New()
+	// A result reused after a container restart is never older than one the
+	// scheduler would have left in place, so retention follows the scan interval.
+	st := store.NewWithRetention(cfg.ScanInterval)
 	trivyClient := trivy.NewCLI(cfg.TrivyCacheDir, cfg.TrivyTimeout, cfg.TrivyServerURL)
-	dbChecker := trivy.NewDBChecker(cfg.TrivyCacheDir, 30*time.Minute, logger, cfg.TrivyServerURL == "")
+	dbChecker := trivy.NewDBChecker(trivy.DBCheckerConfig{
+		CacheDir:  cfg.TrivyCacheDir,
+		ServerURL: cfg.TrivyServerURL,
+		// Trivy's own variables: the scan subprocess inherits them, the DB
+		// check has to pass them on itself.
+		Token:       os.Getenv("TRIVY_TOKEN"),
+		TokenHeader: os.Getenv("TRIVY_TOKEN_HEADER"),
+		Interval:    30 * time.Minute,
+		Logger:      logger,
+	})
 	retryQueue := retry.New(scanCh, cfg.RetryMaxBackoff, logger)
 	pool := worker.NewPool(worker.PoolConfig{
 		Workers:       cfg.ScanWorkers,

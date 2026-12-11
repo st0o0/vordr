@@ -8,9 +8,18 @@ import (
 	"github.com/st0o0/vordr/internal/scanner"
 )
 
+// DefaultRetention is how long the result of an image without running
+// containers is kept when no retention is given.
+const DefaultRetention = 6 * time.Hour
+
+// Store tracks the scan state per image:tag. An image whose last container
+// stopped is kept as a hidden orphan for the retention period, so a restart
+// of the same image reuses the result instead of triggering a new scan.
 type Store struct {
-	mu     sync.RWMutex
-	images map[string]*entry
+	mu        sync.RWMutex
+	images    map[string]*entry
+	retention time.Duration
+	now       func() time.Time
 }
 
 type entry struct {
@@ -24,16 +33,35 @@ type entry struct {
 	errMsg          string
 	vulns           []scanner.Vulnerability
 	previousVulnIDs map[string]bool
+	orphanedAt      time.Time // set while no container uses the image
+}
+
+func (e *entry) orphaned() bool {
+	return len(e.containers) == 0
 }
 
 func New() *Store {
-	return &Store{images: make(map[string]*entry)}
+	return NewWithRetention(DefaultRetention)
 }
 
-func (s *Store) Add(ref scanner.ImageRef, container string) (isNew bool) {
+// NewWithRetention returns a store that keeps results of images without
+// running containers for the given duration.
+func NewWithRetention(retention time.Duration) *Store {
+	return &Store{
+		images:    make(map[string]*entry),
+		retention: retention,
+		now:       time.Now,
+	}
+}
+
+// Add registers container as a user of ref and reports whether the image
+// needs to be scanned.
+func (s *Store) Add(ref scanner.ImageRef, container string) (needsScan bool) {
 	key := ref.String()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.purgeExpired()
 
 	e, exists := s.images[key]
 	if !exists {
@@ -45,9 +73,32 @@ func (s *Store) Add(ref scanner.ImageRef, container string) (isNew bool) {
 		return true
 	}
 
+	wasOrphaned := e.orphaned()
 	if !slices.Contains(e.containers, container) {
 		e.containers = append(e.containers, container)
 	}
+	e.orphanedAt = time.Time{}
+
+	// Same image:tag, different image: the stored result no longer applies.
+	// The old vulnerabilities stay until the new result arrives so delta
+	// detection covers the update.
+	if ref.ImageID != "" && e.ref.ImageID != "" && ref.ImageID != e.ref.ImageID {
+		e.ref.ImageID = ref.ImageID
+		e.status = scanner.Pending
+		e.errMsg = ""
+		return true
+	}
+	if e.ref.ImageID == "" {
+		e.ref.ImageID = ref.ImageID
+	}
+
+	// A scan queued while the entry was orphaned was skipped, so an entry
+	// that never reached a result has to be queued again.
+	if wasOrphaned && (e.status == scanner.Pending || e.status == scanner.Error) {
+		e.status = scanner.Pending
+		return true
+	}
+
 	return false
 }
 
@@ -55,16 +106,28 @@ func (s *Store) Remove(container string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for key, e := range s.images {
+	s.purgeExpired()
+
+	for _, e := range s.images {
 		idx := slices.Index(e.containers, container)
 		if idx < 0 {
 			continue
 		}
 		e.containers = slices.Delete(e.containers, idx, idx+1)
-		if len(e.containers) == 0 {
-			delete(s.images, key)
+		if e.orphaned() {
+			e.orphanedAt = s.now()
 		}
 		return
+	}
+}
+
+// purgeExpired drops orphans older than the retention. Callers hold s.mu.
+func (s *Store) purgeExpired() {
+	now := s.now()
+	for key, e := range s.images {
+		if e.orphaned() && now.Sub(e.orphanedAt) >= s.retention {
+			delete(s.images, key)
+		}
 	}
 }
 
@@ -73,7 +136,7 @@ func (s *Store) SetScanning(image string) bool {
 	defer s.mu.Unlock()
 
 	e, ok := s.images[image]
-	if !ok {
+	if !ok || e.orphaned() {
 		return false
 	}
 	if e.status == scanner.Scanning {
@@ -102,7 +165,7 @@ func (s *Store) UpdateResult(image string, counts, fixable map[string]int, vulns
 	e.counts = counts
 	e.fixable = fixable
 	e.vulns = vulns
-	e.scannedAt = time.Now()
+	e.scannedAt = s.now()
 	e.duration = duration
 	e.errMsg = ""
 }
@@ -119,12 +182,17 @@ func (s *Store) SetError(image string, errMsg string) {
 	e.errMsg = errMsg
 }
 
+// Snapshot returns the state of every image that has at least one container.
 func (s *Store) Snapshot() []scanner.ImageState {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	out := make([]scanner.ImageState, 0, len(s.images))
 	for _, e := range s.images {
+		if e.orphaned() {
+			continue
+		}
+
 		containers := make([]string, len(e.containers))
 		copy(containers, e.containers)
 
@@ -171,7 +239,7 @@ func (s *Store) Get(key string) (scanner.ImageState, bool) {
 	defer s.mu.RUnlock()
 
 	e, ok := s.images[key]
-	if !ok {
+	if !ok || e.orphaned() {
 		return scanner.ImageState{}, false
 	}
 
@@ -190,12 +258,16 @@ func (s *Store) Get(key string) (scanner.ImageState, bool) {
 	return state, true
 }
 
+// Images returns the refs of every image that has at least one container.
 func (s *Store) Images() []scanner.ImageRef {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	out := make([]scanner.ImageRef, 0, len(s.images))
 	for _, e := range s.images {
+		if e.orphaned() {
+			continue
+		}
 		out = append(out, e.ref)
 	}
 	return out

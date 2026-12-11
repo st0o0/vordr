@@ -160,7 +160,28 @@ GET http://localhost:9550/metrics
 - [ ] `vordr_container_image_info` for workload-vuln is no longer present
 - [ ] `vordr_images_discovered` decreased
 
-### 2.2 Start triggers rescan
+### 2.2 Start within the retention reuses the result
+
+The last result of a stopped image is kept for one scan interval (30s in the dev stack). Start the container again right after 2.1:
+
+```bash
+docker compose -f docker-compose.dev.yml start workload-vuln
+```
+
+Poll `/metrics` until nginx reappears (timeout: 30 seconds).
+
+- [ ] `vordr_image_scan_status` for nginx reappears with value 2 (scanned)
+- [ ] `vordr_vulnerability_count` for nginx shows CVEs again
+- [ ] `vordr_container_image_info` for workload-vuln is present
+- [ ] vordr logs show `event=container_started` and no `event=image_discovered` for nginx caused by this start
+
+### 2.3 Start after the retention triggers a rescan
+
+```bash
+docker compose -f docker-compose.dev.yml stop workload-vuln
+```
+
+Wait 45 seconds (longer than the scan interval), then:
 
 ```bash
 docker compose -f docker-compose.dev.yml start workload-vuln
@@ -168,9 +189,8 @@ docker compose -f docker-compose.dev.yml start workload-vuln
 
 Poll `/metrics` until nginx reappears (timeout: 2 minutes).
 
-- [ ] `vordr_image_scan_status` for nginx reappears
+- [ ] vordr logs show `event=image_discovered` followed by `event=scan_started` for nginx
 - [ ] `vordr_vulnerability_count` for nginx shows CVEs again
-- [ ] `vordr_container_image_info` for workload-vuln is present
 
 ---
 

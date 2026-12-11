@@ -8,6 +8,7 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/events"
+	"github.com/moby/moby/client"
 
 	"github.com/st0o0/vordr/internal/scanner"
 	"github.com/st0o0/vordr/internal/store"
@@ -280,5 +281,74 @@ func TestContextCancellationExitsCleanly(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not exit after context cancellation")
+	}
+}
+
+func TestRestartEventsRescanOnlyWhenImageChanged(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		restartedID  string
+		wantScans    int
+		wantScanned  scanner.Status
+		wantTargetID string
+	}{
+		{name: "same image", restartedID: "sha256:aaa111", wantScans: 1, wantScanned: scanner.Scanned, wantTargetID: "sha256:aaa111"},
+		{name: "new image behind the tag", restartedID: "sha256:bbb222", wantScans: 2, wantScanned: scanner.Pending, wantTargetID: "sha256:bbb222"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mock := newMockDocker()
+			mock.containers = []container.Summary{
+				{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+			}
+			mock.inspectFn = func(string) (client.ContainerInspectResult, error) {
+				return client.ContainerInspectResult{Container: container.InspectResponse{Image: tt.restartedID}}, nil
+			}
+
+			st := store.New()
+			scanCh := make(chan scanner.ImageRef, 10)
+			w := New(mock, st, scanCh, 0, neverExclude, discardLogger())
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			go func() {
+				// Let the initial scan finish before the container restarts.
+				<-scanCh
+				st.SetScanning("nginx:1.25")
+				st.UpdateResult("nginx:1.25", map[string]int{"HIGH": 1}, nil,
+					[]scanner.Vulnerability{{ID: "CVE-1", Severity: "HIGH"}}, time.Second)
+
+				attrs := map[string]string{"name": "web", "image": "nginx:1.25"}
+				mock.messages <- events.Message{Action: events.ActionDie, Actor: events.Actor{ID: "c1", Attributes: attrs}}
+				mock.messages <- events.Message{Action: events.ActionStart, Actor: events.Actor{ID: "c1", Attributes: attrs}}
+				time.Sleep(200 * time.Millisecond)
+				cancel()
+			}()
+
+			_ = w.Run(ctx)
+
+			scans := 1 + len(scanCh) // the initial scan was consumed above
+			if scans != tt.wantScans {
+				t.Fatalf("expected %d scans, got %d", tt.wantScans, scans)
+			}
+
+			snap := st.Snapshot()
+			if len(snap) != 1 {
+				t.Fatalf("expected the image to be tracked again, got %d images", len(snap))
+			}
+			if snap[0].Status != tt.wantScanned {
+				t.Fatalf("expected status %v, got %v", tt.wantScanned, snap[0].Status)
+			}
+			if snap[0].Ref.ImageID != tt.wantTargetID {
+				t.Fatalf("expected scan target %q, got %q", tt.wantTargetID, snap[0].Ref.ImageID)
+			}
+			if len(snap[0].Vulnerabilities) != 1 {
+				t.Fatalf("expected the previous result to be kept, got %+v", snap[0].Vulnerabilities)
+			}
+		})
 	}
 }

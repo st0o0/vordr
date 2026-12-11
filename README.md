@@ -28,11 +28,12 @@ volumes:
 
 - **Container discovery** - lists running containers on startup and watches Docker events for start/stop in real time
 - **Bundled Trivy** - single container image (~200 MB), no sidecar needed; vulnerability DB cached on a volume
-- **Prometheus metrics** - per-image vulnerability counts by severity, scan status, timing, container-to-image mapping, and Trivy DB age
+- **Prometheus metrics** - per-image vulnerability counts by severity, scan status, timing, container-to-image mapping, and Trivy DB age (local DB in standalone mode, the Trivy server's DB in server mode)
 - **`/details` endpoint** - JSON API with per-image CVE lists including package, installed version, fix version, and severity
 - **Image exclusion** - glob patterns to skip known-noisy base images
 - **Delta detection** - on rescan, only newly appeared CVEs are logged; severity threshold controls what is alert-worthy
-- **Retry backoff** - failed scans are retried with exponential backoff (30 s to 15 min) instead of waiting for the next scheduled rescan
+- **Retry backoff** - failed scans are retried with exponential backoff (30 s to 15 min) per image, so many failing images recover together instead of one after another
+- **Restart-aware** - a container restart with an unchanged image reuses the last result (kept for one scan interval); a new image behind the same tag is rescanned
 - **Staggered startup** - discovered images are queued with a configurable gap to avoid overwhelming Trivy on cold start
 - **Grafana dashboard** - importable JSON dashboard with stat panels, severity charts, per-image table, and DB age gauge
 
@@ -69,8 +70,8 @@ Docker API ──▶ Watcher ──┐
 1. **Watcher** lists all running containers on startup and subscribes to Docker events. New images are queued for scanning with staggered timing.
 2. **WorkerPool** (N goroutines) reads from the scan channel, calls `trivy image --format json`, and updates the Store with results.
 3. **Scheduler** re-queues all known images at the configured interval so newly disclosed CVEs are caught.
-4. **RetryQueue** re-queues failed scans with exponential backoff.
-5. **Store** holds thread-safe image state (sync.RWMutex) and serves snapshots to the metrics collector and /details handler.
+4. **RetryQueue** re-queues failed scans with exponential backoff, one independent deadline per image.
+5. **Store** holds thread-safe image state (sync.RWMutex) and serves snapshots to the metrics collector and /details handler. Images without a running container are not reported, but their last result is kept for one scan interval.
 6. **Metrics collector** generates Prometheus metrics on each scrape from the Store snapshot.
 
 ## Endpoints
@@ -98,7 +99,7 @@ Docker API ──▶ Watcher ──┐
 | `vordr_images_errors` | gauge | | Images in error state |
 | `vordr_scan_workers_active` | gauge | | Currently active scan workers |
 | `vordr_scan_queue_length` | gauge | | Current scan queue length |
-| `vordr_trivy_db_updated_timestamp_seconds` | gauge | | Unix timestamp of last Trivy DB update |
+| `vordr_trivy_db_updated_timestamp_seconds` | gauge | | Unix timestamp of last Trivy DB update (in server mode read from the server's `/version` endpoint) |
 
 ## Image
 
