@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Embedded HTML dashboard served by the vordr binary.
+
+## Requirements
 
 ### Requirement: Embedded dashboard served from binary
 The Vordr binary SHALL serve a self-contained HTML dashboard via `go:embed`. The `internal/ui` package SHALL expose a `Handler()` function returning an `http.Handler` that serves the embedded HTML file.

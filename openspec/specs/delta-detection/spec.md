@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Detection and logging of CVEs that newly appear for an image between two scans.
+
+## Requirements
 
 ### Requirement: CVE delta detection on rescan
 The worker SHALL compare new CVE IDs against previously known CVE IDs after each scan. Only newly appeared CVEs SHALL be logged as a delta event.

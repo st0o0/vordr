@@ -1,4 +1,8 @@
-## MODIFIED Requirements
+## Purpose
+
+HTTP server that exposes the metrics, health, details and dashboard endpoints.
+
+## Requirements
 
 ### Requirement: Metrics HTTP server
 The metrics server SHALL expose /details in addition to /metrics and /healthz. The Trivy DB age metric SHALL be included in the Prometheus collector output. The server SHALL serve the embedded web dashboard on GET /.

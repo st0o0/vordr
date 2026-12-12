@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Automatic retry of failed scans with exponential backoff.
+
+## Requirements
 
 ### Requirement: Exponential backoff retry for failed scans
 Failed scans SHALL be automatically retried with exponential backoff instead of waiting for the next scheduled rescan.

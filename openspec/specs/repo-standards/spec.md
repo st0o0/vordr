@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Community files, licensing and repository conventions.
+
+## Requirements
 
 ### Requirement: Community files
 The repository SHALL include CODE_OF_CONDUCT.md (Contributor Covenant v2.1), CONTRIBUTING.md (dev setup, PR rules), SECURITY.md (private reporting via GitHub advisories), and NOTICE (copyright + dependency summary).

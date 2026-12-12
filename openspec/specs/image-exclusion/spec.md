@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Exclusion of images from discovery and scanning through glob patterns.
+
+## Requirements
 
 ### Requirement: Image exclude patterns
 The system SHALL support a comma-separated list of glob patterns (VORDR_EXCLUDE_IMAGES) to skip images from scanning. Matching uses Go's path.Match against "image:tag".

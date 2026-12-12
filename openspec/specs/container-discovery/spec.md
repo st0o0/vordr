@@ -1,4 +1,8 @@
-## MODIFIED Requirements
+## Purpose
+
+Discovery of running containers and their images through the Docker API, at startup and from container events.
+
+## Requirements
 
 ### Requirement: Initial container listing
 The watcher SHALL skip images matching exclude patterns during initial container listing.

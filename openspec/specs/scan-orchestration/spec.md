@@ -1,4 +1,8 @@
-## MODIFIED Requirements
+## Purpose
+
+Scheduling and distribution of image scans to the worker pool.
+
+## Requirements
 
 ### Requirement: Periodic rescan
 The scheduler SHALL skip excluded images when queuing rescans.

@@ -1,4 +1,8 @@
-## MODIFIED Requirements
+## Purpose
+
+Thread-safe in-memory store that holds the scan state and results per image.
+
+## Requirements
 
 ### Requirement: Previous vulnerability tracking
 The store SHALL track the previous set of CVE IDs per image for delta detection.

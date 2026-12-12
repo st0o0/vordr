@@ -1,6 +1,6 @@
 ## Purpose
 
-Build and CI pipeline for vordr Docker images.
+Build and CI pipeline that produces and publishes the vordr and vordr-server Docker images.
 ## Requirements
 ### Requirement: Multi-stage Dockerfile
 The project SHALL have a multi-stage Dockerfile that: (1) builds the vordr Go binary, (2) copies the Trivy binary from the official aquasec/trivy image, and (3) produces a final Alpine-based image with both binaries, ca-certificates, and the healthcheck.

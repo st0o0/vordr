@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Go module, package layout and entry point of the vordr binary.
+
+## Requirements
 
 ### Requirement: Go module initialization
 The project SHALL have a Go module at `github.com/st0o0/vordr` with Go 1.27.x and dependencies on docker/docker, prometheus/client_golang, and golang.org/x/sync.

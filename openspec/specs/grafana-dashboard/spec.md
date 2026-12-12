@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+Grafana dashboard definition shipped with the repository for visualizing vordr metrics.
+
+## Requirements
 
 ### Requirement: Grafana dashboard JSON definition
 The project SHALL include a Grafana dashboard JSON file at grafana/vordr-dashboard.json that visualizes vordr metrics.

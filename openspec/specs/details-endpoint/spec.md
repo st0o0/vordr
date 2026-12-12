@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+JSON endpoint that returns the tracked images with their vulnerability details.
+
+## Requirements
 
 ### Requirement: Details JSON endpoint
 The HTTP server SHALL expose GET /details returning a JSON array of all tracked images with their vulnerability details.
