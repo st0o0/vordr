@@ -26,7 +26,7 @@ services:
     profiles:
       - server
     volumes:
-      - trivy-cache:/root/.cache/trivy
+      - trivy-server-cache:/var/cache/trivy
 
   workload-clean:
     image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
@@ -43,3 +43,4 @@ services:
 
 volumes:
   trivy-cache:
+  trivy-server-cache:

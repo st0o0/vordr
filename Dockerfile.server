@@ -8,9 +8,15 @@ LABEL org.opencontainers.image.title="vordr-server" \
       org.opencontainers.image.documentation="https://github.com/st0o0/vordr#readme" \
       org.opencontainers.image.licenses="MIT"
 
+# Non-root; the vulnerability DB lives in a directory this user owns.
+USER root
+RUN mkdir -p /var/cache/trivy && chown 65532:65532 /var/cache/trivy
+ENV HOME=/tmp
+USER 65532:65532
+
 EXPOSE 4954
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD ["wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4954/healthz"]
 
-ENTRYPOINT ["trivy", "server", "--listen", "0.0.0.0:4954"]
+ENTRYPOINT ["trivy", "server", "--listen", "0.0.0.0:4954", "--cache-dir", "/var/cache/trivy"]

@@ -25,3 +25,12 @@ The vordr-server image SHALL be published as `ghcr.io/st0o0/vordr-server` alongs
 - **WHEN** a release is created via release-please
 - **THEN** both `ghcr.io/st0o0/vordr` and `ghcr.io/st0o0/vordr-server` are built and pushed with the same version tag
 
+### Requirement: Server image runs as non-root
+The vordr-server image SHALL declare the numeric user `65532:65532` and SHALL store the vulnerability database in `/var/cache/trivy`, owned by that user.
+
+#### Scenario: Server starts as non-root
+- **WHEN** the vordr-server container starts with a fresh volume mounted at `/var/cache/trivy`
+- **THEN** the Trivy server process SHALL run as UID 65532
+- **AND** the vulnerability database SHALL be downloaded into `/var/cache/trivy`
+- **AND** the Docker healthcheck SHALL report healthy
+
