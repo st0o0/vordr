@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 )
 
@@ -53,19 +55,39 @@ type vulnerability struct {
 	Severity         string `json:"Severity"`
 }
 
-func (c *CLI) Scan(ctx context.Context, imageRef string) (*ScanResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
+// javaDBMetadata is the file Trivy itself checks to decide whether a Java index
+// database is present below its cache directory. The database file alone is not
+// enough: it exists while a download is still running or after an interrupted one.
+const javaDBMetadata = "java-db/metadata.json"
 
+// scanArgs builds the trivy command line for one image.
+//
+// In standalone mode the Java DB is not refreshed on every scan, but Trivy
+// refuses --skip-java-db-update while no Java DB exists yet (fresh cache), so
+// the flag is only passed once the database has been downloaded.
+//
+// Known limitation: after that first download the Java DB is never refreshed,
+// because the flag also switches off Trivy's own update schedule. Dropping the
+// flag would fix that, but then several workers can download the database at the
+// same time whenever an update is due. See "Known limitations" in the README.
+func (c *CLI) scanArgs(imageRef string) []string {
 	args := []string{"image", "--format", "json", "--scanners", "vuln", "--quiet"}
 	if c.serverURL != "" {
 		args = append(args, "--server", c.serverURL)
 	} else {
-		args = append(args, "--cache-dir", c.cacheDir, "--skip-java-db-update")
+		args = append(args, "--cache-dir", c.cacheDir)
+		if _, err := os.Stat(filepath.Join(c.cacheDir, filepath.FromSlash(javaDBMetadata))); err == nil {
+			args = append(args, "--skip-java-db-update")
+		}
 	}
-	args = append(args, imageRef)
+	return append(args, imageRef)
+}
 
-	cmd := exec.CommandContext(ctx, "trivy", args...)
+func (c *CLI) Scan(ctx context.Context, imageRef string) (*ScanResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "trivy", c.scanArgs(imageRef)...)
 
 	out, err := cmd.Output()
 	if err != nil {
