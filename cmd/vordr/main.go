@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -43,6 +45,16 @@ func main() {
 	}
 
 	logger := newLogger(cfg)
+
+	// In server mode the vulnerability DB lives on the Trivy server and the local
+	// cache directory is not used, so only standalone mode depends on it.
+	if cfg.TrivyServerURL != "" {
+		logger.Debug("skipping trivy cache check in server mode")
+	} else if err := trivy.CheckCacheDir(cfg.TrivyCacheDir); err != nil {
+		logger.Error("trivy cache directory is not usable: it must be writable for the user the container runs as",
+			"event", "cache_dir_unusable", "uid", os.Getuid(), "error", err)
+		os.Exit(1)
+	}
 
 	dockerClient, err := client.New(client.FromEnv)
 	if err != nil {
@@ -122,6 +134,10 @@ func main() {
 
 	if err := g.Wait(); err != nil {
 		logger.Error("fatal error", "event", "fatal_error", "error", err)
+		if errors.Is(err, os.ErrPermission) || strings.Contains(err.Error(), "permission denied") {
+			logger.Error("no access to the Docker socket: when the container runs with a non-root user, add the socket's group with group_add",
+				"event", "docker_socket_denied")
+		}
 		os.Exit(1)
 	}
 
