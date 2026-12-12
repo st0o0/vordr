@@ -24,6 +24,15 @@ volumes:
   trivy-cache:
 ```
 
+### Upgrading `vordr-server`
+
+`vordr-server` runs as the non-root user `65532:65532` and keeps its vulnerability
+DB in `/var/cache/trivy` (was `/root/.cache/trivy`). Mount a new volume at that
+path: a volume written by an earlier version belongs to root and is not writable
+for the server. The DB is downloaded again on the first start.
+
+The `vordr` image itself still runs as root and needs no change.
+
 ## Features
 
 - **Container discovery** - lists running containers on startup and watches Docker events for start/stop in real time
@@ -73,6 +82,19 @@ Docker API ──▶ Watcher ──┐
 4. **RetryQueue** re-queues failed scans with exponential backoff, one independent deadline per image.
 5. **Store** holds thread-safe image state (sync.RWMutex) and serves snapshots to the metrics collector and /details handler. Images without a running container are not reported, but their last result is kept for one scan interval.
 6. **Metrics collector** generates Prometheus metrics on each scrape from the Store snapshot.
+
+## Known limitations
+
+- **Java DB is not refreshed in standalone mode.** vordr downloads Trivy's Java
+  index database once, on the first scan of an image that contains JAR files, and
+  then passes `--skip-java-db-update` on every scan. The main vulnerability DB is
+  not affected and keeps updating. The Java DB only maps JAR files to Maven
+  coordinates, so an old copy can miss recently published Java libraries. To
+  refresh it, delete the `java-db` folder in the cache volume (or the whole
+  volume) and restart; server mode is not affected.
+- **Several Java images on a fresh cache** can each start their own Java DB
+  download when `VORDR_SCAN_WORKERS` is greater than 1. A scan that fails because
+  of it is retried by the retry queue.
 
 ## Endpoints
 
