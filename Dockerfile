@@ -15,7 +15,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -ldflags="-s -w -X main.version=${VERSION}" \
     -o /vordr ./cmd/vordr
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # apk upgrade pulls Alpine security fixes that are newer than the pinned base image digest.
 # hadolint ignore=DL3017
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
