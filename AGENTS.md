@@ -11,6 +11,9 @@ internal/
   metrics/          Prometheus /metrics endpoint (vordr_ prefix), /healthz
   watcher/          Docker API container discovery + event stream
   scheduler/        Periodic rescan ticker
+  scanner/          Shared scan types (ImageRef, Status, severity)
+  retry/            Re-queues failed scans with exponential backoff
+  ui/               Embedded dashboard.html
   worker/           N-goroutine scan worker pool reading from scan channel
   store/            Thread-safe image state (sync.RWMutex + map)
   trivy/            CLI subprocess wrapper (exec.Command trivy image --format json)
@@ -44,6 +47,6 @@ Single container with bundled Trivy binary (~200MB). Trivy DB cached on a volume
 
 ## Security-sensitive areas
 
-- `internal/trivy/` - HTTP client communicating with Trivy server
+- `internal/trivy/` - runs the Trivy CLI as a subprocess; HTTP version check against the optional Trivy server
 - `internal/watcher/` - Docker socket access (read-only)
 - `internal/store/` - shared mutable state (sync.RWMutex)
