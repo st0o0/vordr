@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.2.0](https://github.com/st0o0/vordr/compare/v0.1.0...v0.2.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **docker:** run vordr-server as non-root with its db in /var/cache/trivy
+
+### Features
+
+* add embedded web dashboard on GET / ([2c8662a](https://github.com/st0o0/vordr/commit/2c8662ab75737731e3f770c54bee3486179c2493))
+* **docker:** run vordr-server as non-root with its db in /var/cache/trivy ([712baf6](https://github.com/st0o0/vordr/commit/712baf6166ab878ca36322e2672a0ff137602657))
+* extract parseReport, narrow docker interface, add PoolConfig and store.Get ([4978e7f](https://github.com/st0o0/vordr/commit/4978e7f00c3077f64a1e990393213bb6eaead3b8))
+* report db age in server mode, retry per image, keep results across container restarts ([8769c61](https://github.com/st0o0/vordr/commit/8769c617e2d3dd0d08ef91f784c763b66b3fd8cb))
+
+
+### Bug Fixes
+
+* check the trivy cache at startup in standalone mode and hint at group_add on socket errors ([a08cc7d](https://github.com/st0o0/vordr/commit/a08cc7df27fc306165767731fe25cb04e39f0997))
+* **docker:** apply alpine security upgrades in runtime image ([3de5768](https://github.com/st0o0/vordr/commit/3de5768755c56899c98877afbde2ad219745f8c9))
+* **security:** add trivy.yaml with DS-0002 skip and wire trivy-config ([92197f0](https://github.com/st0o0/vordr/commit/92197f0fd386ea3f78511446dc08cbc1b327ece1))
+* **security:** use .trivyignore for DS-0002 skip instead of trivy.yaml ([ce7dddc](https://github.com/st0o0/vordr/commit/ce7dddcef417f03b78dfbf8c614b81afd30581e8))
+* **trivy:** download the java db on a fresh cache and detect it by its metadata ([1a113b5](https://github.com/st0o0/vordr/commit/1a113b555f09b77cc850acca3e31165c0ede602d))
+
+
+### Documentation
+
+* correct package list and trivy description in AGENTS.md ([2c940cd](https://github.com/st0o0/vordr/commit/2c940cdcc6554a9729ab9f36143e84c4b30dd68b))
+* describe the vordr-server upgrade, the java db limitation and why vordr runs as root ([de6f9df](https://github.com/st0o0/vordr/commit/de6f9df9452733f898e1622564e63e1c84deac66))
+* **openspec:** give all specs the required purpose and requirements sections ([4a429ae](https://github.com/st0o0/vordr/commit/4a429ae0ae643170373ba15bafabf70fabb4b094))
+
+
+### Refactoring
+
+* **security:** remove unused trivy.yaml placeholder ([531eb24](https://github.com/st0o0/vordr/commit/531eb240338296acbc9b2ac7acf9c39473a46ba0))
+
 ## 0.1.0 (2026-11-19)
 
 
