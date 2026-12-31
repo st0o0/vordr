@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -97,6 +98,36 @@ func TestLoadAlertSeverity(t *testing.T) {
 
 	if _, err := Load(env(map[string]string{"VORDR_ALERT_SEVERITY": "bogus"})); err == nil {
 		t.Error("expected error for invalid severity")
+	}
+}
+
+func TestLoadVulnInfoMetrics(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.VulnInfoMetrics {
+		t.Error("default = true, want false")
+	}
+
+	for raw, want := range map[string]bool{"true": true, "1": true, "TRUE": true, "false": false, "0": false} {
+		cfg, err := Load(env(map[string]string{"VORDR_VULN_INFO_METRICS": raw}))
+		if err != nil {
+			t.Errorf("%q: unexpected error %v", raw, err)
+			continue
+		}
+		if cfg.VulnInfoMetrics != want {
+			t.Errorf("%q: got %v, want %v", raw, cfg.VulnInfoMetrics, want)
+		}
+	}
+
+	_, err = Load(env(map[string]string{"VORDR_VULN_INFO_METRICS": "maybe"}))
+	if err == nil {
+		t.Fatal("expected error for unparsable value")
+	}
+	if !strings.Contains(err.Error(), "VORDR_VULN_INFO_METRICS") {
+		t.Errorf("error %q does not name the variable", err)
 	}
 }
 

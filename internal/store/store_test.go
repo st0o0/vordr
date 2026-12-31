@@ -488,6 +488,74 @@ func TestImageIDChangeTriggersRescan(t *testing.T) {
 	}
 }
 
+func hasResult(t *testing.T, s *Store) bool {
+	t.Helper()
+	snap := s.Snapshot()
+	if len(snap) != 1 {
+		t.Fatalf("expected one image in the snapshot, got %d", len(snap))
+	}
+	return snap[0].HasResult
+}
+
+func TestHasResultFollowsLastSuccessfulScan(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(6 * time.Hour)
+	key := "nginx:latest"
+	s.Add(refID("nginx", "latest", "sha256:aaa"), "web")
+
+	if hasResult(t, s) {
+		t.Fatal("a new image must not have a result")
+	}
+	s.SetScanning(key)
+	if hasResult(t, s) {
+		t.Fatal("an image in its first scan must not have a result")
+	}
+	s.SetError(key, "boom")
+	if hasResult(t, s) {
+		t.Fatal("an image whose first scan failed must not have a result")
+	}
+
+	scanOnce(t, s, key, []scanner.Vulnerability{{ID: "CVE-1", Severity: "HIGH"}})
+	if !hasResult(t, s) {
+		t.Fatal("a scanned image must have a result")
+	}
+	s.SetScanning(key)
+	if !hasResult(t, s) {
+		t.Fatal("the result must stay while the image is rescanned")
+	}
+	s.SetError(key, "boom")
+	if !hasResult(t, s) {
+		t.Fatal("the result must stay after a failed rescan")
+	}
+}
+
+func TestHasResultDroppedWhenImageIDChanges(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestStore(6 * time.Hour)
+	key := "nginx:latest"
+	s.Add(refID("nginx", "latest", "sha256:aaa"), "web1")
+	scanOnce(t, s, key, []scanner.Vulnerability{{ID: "CVE-1", Severity: "HIGH"}})
+
+	s.Add(refID("nginx", "latest", "sha256:bbb"), "web2")
+	if hasResult(t, s) {
+		t.Fatal("the old result must not count for the new image ID while pending")
+	}
+	s.SetScanning(key)
+	if hasResult(t, s) {
+		t.Fatal("the old result must not count while the new image ID is scanned")
+	}
+	s.SetError(key, "boom")
+	if hasResult(t, s) {
+		t.Fatal("the old result must not count when the scan of the new image ID failed")
+	}
+
+	s.SetScanning(key)
+	s.UpdateResult(key, map[string]int{"HIGH": 1}, nil, []scanner.Vulnerability{{ID: "CVE-2", Severity: "HIGH"}}, time.Second)
+	if !hasResult(t, s) {
+		t.Fatal("the result of the new image ID must count")
+	}
+}
+
 func TestImageIDChangeOnRestartTriggersRescan(t *testing.T) {
 	t.Parallel()
 	s, _ := newTestStore(6 * time.Hour)

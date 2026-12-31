@@ -32,6 +32,7 @@ docker compose -f docker-compose.dev.yml up -d --build
 | VORDR_LOG_LEVEL | debug | Verbose output for debugging |
 | VORDR_LOG_FORMAT | text | Human-readable logs |
 | VORDR_EXCLUDE_IMAGES | redis*,vordr-* | Excludes the redis workload and vordr's own image |
+| VORDR_VULN_INFO_METRICS | true | Emits the per-finding `vordr_vulnerability_info` metric (Section 9) |
 
 ### Endpoints
 
@@ -241,6 +242,18 @@ GET http://localhost:9550/metrics
 
 - [ ] `vordr_scan_timestamp_seconds` for alpine is greater than the value recorded in 4.1
 
+### 4.3 Results stay visible during a rescan
+
+Request `/metrics` once per second for 40 seconds, so that at least one rescan cycle falls into the window:
+
+```
+GET http://localhost:9550/metrics
+```
+
+- [ ] Every response contains `vordr_vulnerability_count` for nginx
+- [ ] Every response contains `vordr_scan_timestamp_seconds` for nginx and alpine
+- [ ] `vordr_image_scan_status` for nginx is 1 (scanning) or 2 (scanned) in every response, never 0
+
 ---
 
 ## Section 5: Error Handling
@@ -320,6 +333,7 @@ Expected metric families (all prefixed `vordr_`):
 - [ ] `vordr_scan_workers_active` (no labels)
 - [ ] `vordr_scan_queue_length` (no labels)
 - [ ] `vordr_trivy_db_updated_timestamp_seconds` (no labels)
+- [ ] `vordr_vulnerability_info` (labels: image, tag, vuln_id, package, installed_version, fixed_version, severity)
 
 ### 7.2 Severity labels are valid
 
@@ -374,9 +388,64 @@ GET http://localhost:9550/details?image=nonexistent:latest
 
 ---
 
+## Section 9: Per-Finding Info Metric
+
+Requires `VORDR_VULN_INFO_METRICS=true`, which the dev stack sets.
+
+### 9.1 One series per finding
+
+```
+GET http://localhost:9550/metrics
+```
+
+- [ ] `vordr_vulnerability_info` series exist for nginx, each with value 1
+- [ ] Every series has the labels `image`, `tag`, `vuln_id`, `package`, `installed_version`, `fixed_version`, `severity`
+- [ ] At least one series has an empty `fixed_version` and at least one has a non-empty one
+- [ ] Series exist for severities below HIGH (for example LOW)
+
+### 9.2 Consistent with the details endpoint
+
+```
+GET http://localhost:9550/details?image=nginx:1.24.0
+```
+
+- [ ] The number of `vordr_vulnerability_info` series for nginx equals the number of distinct (`id`, `package`, `installed`, `fixed`, `severity`) combinations in the details response
+- [ ] That number is not greater than the sum of `vordr_vulnerability_count` for nginx
+
+### 9.3 Switch off
+
+```bash
+VORDR_VULN_INFO_METRICS=false docker compose -f docker-compose.dev.yml up -d vordr
+```
+
+The compose file takes the value from the shell and defaults to `true`. Wait for the scans to finish, then:
+
+```
+GET http://localhost:9550/metrics
+```
+
+- [ ] No `vordr_vulnerability_info` line is present, including `# HELP` and `# TYPE`
+- [ ] `vordr_vulnerability_count` for nginx is unchanged compared to 9.1
+- [ ] The startup log contains `vuln_info_metrics=false`
+
+Run `docker compose -f docker-compose.dev.yml up -d vordr` without the variable afterwards to switch it back on.
+
+### 9.4 Dashboard search row
+
+Needs a Grafana with a Prometheus datasource that scrapes the dev stack. Import `grafana/vordr-dashboard.json`.
+
+- [ ] The row "CVE Search" shows findings of severity CRITICAL only while both text fields are empty
+- [ ] Entering part of a vulnerability ID from 9.1 in lower case lists the matching findings with image and tag
+- [ ] Entering part of a package name lists the findings of that package
+- [ ] Entering `.` in the package field only lists packages whose name contains a dot
+- [ ] "Fixable only" removes all rows with an empty "Fixed in" column
+- [ ] "Matching Findings" equals the number of table rows
+
+---
+
 ## Test Execution Order
 
-Execute sections in order 0 through 8. Each section builds on the state established by previous sections.
+Execute sections in order 0 through 9. Each section builds on the state established by previous sections.
 
 1. Section 0: Setup verification (must pass before continuing)
 2. Section 1: Initial scan (wait for scans to complete)
@@ -387,6 +456,7 @@ Execute sections in order 0 through 8. Each section builds on the state establis
 7. Section 6: Healthcheck
 8. Section 7: Metrics shape
 9. Section 8: Details endpoint
+10. Section 9: Per-finding info metric (9.3 restarts vordr, 9.4 needs Grafana)
 
 ## Teardown
 

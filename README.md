@@ -38,6 +38,7 @@ The `vordr` image itself still runs as root and needs no change.
 - **Container discovery** - lists running containers on startup and watches Docker events for start/stop in real time
 - **Bundled Trivy** - single container image (~200 MB), no sidecar needed; vulnerability DB cached on a volume
 - **Prometheus metrics** - per-image vulnerability counts by severity, scan status, timing, container-to-image mapping, and Trivy DB age (local DB in standalone mode, the Trivy server's DB in server mode)
+- **CVE search** - optional per-finding metric (`VORDR_VULN_INFO_METRICS`) that makes every vulnerability ID and package searchable in Grafana across all scraped instances
 - **`/details` endpoint** - JSON API with per-image CVE lists including package, installed version, fix version, and severity
 - **Image exclusion** - glob patterns to skip known-noisy base images
 - **Delta detection** - on rescan, only newly appeared CVEs are logged; severity threshold controls what is alert-worthy
@@ -63,6 +64,7 @@ All via environment variables:
 | `VORDR_EXCLUDE_IMAGES` | _(empty)_ | Comma-separated glob patterns to skip (e.g. `aquasec/trivy:*,*devcontainer*`) |
 | `VORDR_ALERT_SEVERITY` | `HIGH` | Minimum severity for delta-detection alerts |
 | `VORDR_RETRY_MAX_BACKOFF` | `15m` | Maximum retry backoff for failed scans |
+| `VORDR_VULN_INFO_METRICS` | `false` | Emit one `vordr_vulnerability_info` series per finding (see [Per-finding metric](#per-finding-metric)) |
 
 ## How it works
 
@@ -81,7 +83,7 @@ Docker API ──▶ Watcher ──┐
 3. **Scheduler** re-queues all known images at the configured interval so newly disclosed CVEs are caught.
 4. **RetryQueue** re-queues failed scans with exponential backoff, one independent deadline per image.
 5. **Store** holds thread-safe image state (sync.RWMutex) and serves snapshots to the metrics collector and /details handler. Images without a running container are not reported, but their last result is kept for one scan interval.
-6. **Metrics collector** generates Prometheus metrics on each scrape from the Store snapshot.
+6. **Metrics collector** generates Prometheus metrics on each scrape from the Store snapshot. The last successful result of an image stays visible while it is rescanned or a rescan failed.
 
 ## Known limitations
 
@@ -112,6 +114,7 @@ Docker API ──▶ Watcher ──┐
 | `vordr_image_scan_status` | gauge | `image`, `tag` | Scan state (0=pending, 1=scanning, 2=scanned, 3=error) |
 | `vordr_vulnerability_count` | gauge | `image`, `tag`, `severity` | Vulnerability count by severity |
 | `vordr_fixable_count` | gauge | `image`, `tag`, `severity` | Fixable vulnerability count by severity |
+| `vordr_vulnerability_info` | gauge | `image`, `tag`, `vuln_id`, `package`, `installed_version`, `fixed_version`, `severity` | One series per distinct finding (value 1), only with `VORDR_VULN_INFO_METRICS=true` |
 | `vordr_scan_timestamp_seconds` | gauge | `image`, `tag` | Unix timestamp of last scan |
 | `vordr_scan_duration_seconds` | gauge | `image`, `tag` | Duration of last scan in seconds |
 | `vordr_container_image_info` | gauge | `container`, `image`, `tag` | Container-to-image mapping (value 1) |
@@ -123,6 +126,17 @@ Docker API ──▶ Watcher ──┐
 | `vordr_scan_queue_length` | gauge | | Current scan queue length |
 | `vordr_trivy_db_updated_timestamp_seconds` | gauge | | Unix timestamp of last Trivy DB update (in server mode read from the server's `/version` endpoint) |
 
+The count, fixable, and scan timing series of an image keep the values of its last successful scan while the image is being rescanned (`vordr_image_scan_status` 1) or a rescan failed (3). `vordr_scan_timestamp_seconds` shows how old such a kept result is. An image whose content changed behind an unchanged tag reports nothing until the new content has been scanned.
+
+### Per-finding metric
+
+`VORDR_VULN_INFO_METRICS=true` adds `vordr_vulnerability_info`: one series with value 1 per finding, for all severities, so a central Grafana can answer which images are affected by a given vulnerability or package. `fixed_version` is empty when there is no fix, which makes `fixed_version!=""` a filter for fixable findings. It is off by default because it multiplies the number of series:
+
+- **Series count** equals the number of distinct findings. Large images have thousands of them. A dev stack with five images produced 9,168 series: a 2.4 MB `/metrics` response (54 KB with gzip) that Prometheus scraped in 0.03 to 0.04 seconds, at roughly 180 bytes per series for image names of usual length.
+- **Churn**: every image update replaces all series of that image, because `tag` and `installed_version` change. The old series stay in the index of the time series database until its retention ends.
+- **Query limits**: a query that selects the metric without any label filter touches every series. Filter by `vuln_id`, `package`, or `severity`, as the shipped dashboard does.
+- **Deduplication**: Trivy reports a finding once per target, so an image with several binaries can list the same finding repeatedly. `vordr_vulnerability_info` carries it once, while `vordr_vulnerability_count` counts every report. The number of info series of an image can therefore be lower than the sum of its counts.
+
 ## Image
 
 - **Registry:** `ghcr.io/st0o0/vordr`
@@ -131,7 +145,9 @@ Docker API ──▶ Watcher ──┐
 
 ## Grafana dashboard
 
-Import `grafana/vordr-dashboard.json` into Grafana. It includes stat panels, severity bar charts, a per-image CVE table, Trivy DB age gauge, and scan duration history. Select your Prometheus datasource on import.
+Import `grafana/vordr-dashboard.json` into Grafana. It includes stat panels, severity bar charts, a per-image CVE table, a CVE search row, Trivy DB age gauge, and scan duration history. Select your Prometheus datasource on import.
+
+The "CVE Search" row needs `VORDR_VULN_INFO_METRICS=true` and stays empty without it. Search by part of a vulnerability ID or package name (case is ignored), filter by severity and by "fixable only". With both text fields empty the table only lists the selected severities, `CRITICAL` by default.
 
 ## Development
 

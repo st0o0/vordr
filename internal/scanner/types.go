@@ -55,6 +55,7 @@ type ImageState struct {
 	Ref             ImageRef
 	Status          Status
 	Containers      []string
+	HasResult       bool           // a scan of the current image content succeeded; stays set during a rescan and after a failed one
 	Counts          map[string]int // severity → count
 	Fixable         map[string]int // severity → fixable count
 	ScannedAt       time.Time

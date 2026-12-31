@@ -97,7 +97,7 @@ func main() {
 	sched := scheduler.New(cfg.ScanInterval, st, scanCh, cfg.ShouldExclude, logger)
 
 	registry := prometheus.NewRegistry()
-	collector := metrics.NewCollector(st, &pool.ActiveWorkers, func() int { return len(scanCh) }, dbChecker.DBUpdatedAt)
+	collector := metrics.NewCollector(st, &pool.ActiveWorkers, func() int { return len(scanCh) }, dbChecker.DBUpdatedAt, cfg.VulnInfoMetrics)
 	registry.MustRegister(collector)
 
 	srv := metrics.NewServer(cfg.ListenAddr, registry, version, startTime, st, logger)
@@ -112,6 +112,7 @@ func main() {
 		"exclude_images", cfg.ExcludeImages,
 		"alert_severity", cfg.AlertSeverity,
 		"retry_max_backoff", cfg.RetryMaxBackoff,
+		"vuln_info_metrics", cfg.VulnInfoMetrics,
 	}
 	if cfg.TrivyServerURL != "" {
 		startupAttrs = append(startupAttrs, "trivy_server_url", cfg.TrivyServerURL)

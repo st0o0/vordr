@@ -12,6 +12,7 @@ services:
       VORDR_LOG_LEVEL: debug
       VORDR_LOG_FORMAT: text
       VORDR_EXCLUDE_IMAGES: "redis*,vordr-*"
+      VORDR_VULN_INFO_METRICS: ${VORDR_VULN_INFO_METRICS:-true}
       # Uncomment to test server mode (comment out VORDR_TRIVY_CACHE_DIR):
       # VORDR_TRIVY_SERVER_URL: http://vordr-server:4954
     volumes:

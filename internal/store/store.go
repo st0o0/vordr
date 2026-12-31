@@ -34,10 +34,17 @@ type entry struct {
 	vulns           []scanner.Vulnerability
 	previousVulnIDs map[string]bool
 	orphanedAt      time.Time // set while no container uses the image
+	resultStale     bool      // set while the stored result describes an older image ID
 }
 
 func (e *entry) orphaned() bool {
 	return len(e.containers) == 0
+}
+
+// hasResult reports whether the stored result describes the image as it is
+// now. It stays true while the image is rescanned or a rescan failed.
+func (e *entry) hasResult() bool {
+	return !e.scannedAt.IsZero() && !e.resultStale && e.status != scanner.Pending
 }
 
 func New() *Store {
@@ -86,6 +93,7 @@ func (s *Store) Add(ref scanner.ImageRef, container string) (needsScan bool) {
 		e.ref.ImageID = ref.ImageID
 		e.status = scanner.Pending
 		e.errMsg = ""
+		e.resultStale = true
 		return true
 	}
 	if e.ref.ImageID == "" {
@@ -168,6 +176,7 @@ func (s *Store) UpdateResult(image string, counts, fixable map[string]int, vulns
 	e.scannedAt = s.now()
 	e.duration = duration
 	e.errMsg = ""
+	e.resultStale = false
 }
 
 func (s *Store) SetError(image string, errMsg string) {
@@ -200,6 +209,7 @@ func (s *Store) Snapshot() []scanner.ImageState {
 			Ref:        e.ref,
 			Status:     e.status,
 			Containers: containers,
+			HasResult:  e.hasResult(),
 			ScannedAt:  e.scannedAt,
 			Duration:   e.duration,
 			Error:      e.errMsg,

@@ -23,6 +23,7 @@ type Config struct {
 	ExcludeImages   []string
 	AlertSeverity   string
 	RetryMaxBackoff time.Duration
+	VulnInfoMetrics bool
 }
 
 func (c *Config) ShouldExclude(imageTag string) bool {
@@ -95,6 +96,11 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 
+	vulnInfoMetrics, err := parseBool(getenv, "VORDR_VULN_INFO_METRICS", "false")
+	if err != nil {
+		return nil, err
+	}
+
 	return &Config{
 		TrivyCacheDir:   trivyCacheDir,
 		TrivyServerURL:  trivyServerURL,
@@ -108,6 +114,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		ExcludeImages:   excludeImages,
 		AlertSeverity:   alertSeverity,
 		RetryMaxBackoff: retryMaxBackoff,
+		VulnInfoMetrics: vulnInfoMetrics,
 	}, nil
 }
 
@@ -134,6 +141,15 @@ func parseInt(getenv func(string) string, envKey, defaultVal string) (int, error
 		return 0, fmt.Errorf("invalid %s value %q: %w", envKey, raw, err)
 	}
 	return n, nil
+}
+
+func parseBool(getenv func(string) string, envKey, defaultVal string) (bool, error) {
+	raw := envOrDefault(getenv, envKey, defaultVal)
+	b, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("invalid %s value %q: %w", envKey, raw, err)
+	}
+	return b, nil
 }
 
 func parseLogLevel(s string) (slog.Level, error) {
