@@ -37,3 +37,22 @@ Config.Load SHALL read VORDR_TRIVY_SERVER_URL from the environment. When set, it
 - **WHEN** vordr starts with VORDR_TRIVY_SERVER_URL set
 - **THEN** the startup log includes `trivy_server_url` field with the configured URL
 
+### Requirement: Vulnerability info metric switch
+Config.Load SHALL read `VORDR_VULN_INFO_METRICS` as a boolean that enables the per-finding info metric. It SHALL default to `false`. Values SHALL be parsed like Go's `strconv.ParseBool`. An unparsable value SHALL make Load return an error. The effective value SHALL be part of the startup log.
+
+#### Scenario: Default
+- **WHEN** `VORDR_VULN_INFO_METRICS` is not set
+- **THEN** Config.VulnInfoMetrics SHALL be `false`
+
+#### Scenario: Enabled
+- **WHEN** `VORDR_VULN_INFO_METRICS` is `true`
+- **THEN** Config.VulnInfoMetrics SHALL be `true`
+
+#### Scenario: Invalid value
+- **WHEN** `VORDR_VULN_INFO_METRICS` is `maybe`
+- **THEN** Load SHALL return an error that names the variable
+
+#### Scenario: Logged at startup
+- **WHEN** vordr starts
+- **THEN** the startup log SHALL include a `vuln_info_metrics` field with the effective value
+
