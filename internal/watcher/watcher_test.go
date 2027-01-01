@@ -3,6 +3,8 @@ package watcher
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -350,5 +352,244 @@ func TestRestartEventsRescanOnlyWhenImageChanged(t *testing.T) {
 				t.Fatalf("expected the previous result to be kept, got %+v", snap[0].Vulnerabilities)
 			}
 		})
+	}
+}
+
+// staggerStack returns a watcher with two running containers and a stagger
+// that never elapses within a test, so the second initial image stays queued
+// for as long as the test runs.
+func staggerStack(t *testing.T) (*Watcher, *mockDocker, *store.Store, chan scanner.ImageRef) {
+	t.Helper()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+		{Image: "redis:7", ImageID: "sha256:ccc333", Names: []string{"/cache"}},
+	}
+	st := store.New()
+	scanCh := make(chan scanner.ImageRef, 10)
+	w := New(mock, st, scanCh, time.Hour, neverExclude, discardLogger())
+	return w, mock, st, scanCh
+}
+
+func recvRef(t *testing.T, ch <-chan scanner.ImageRef) scanner.ImageRef {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for a scan request")
+		return scanner.ImageRef{}
+	}
+}
+
+func waitRun(t *testing.T, done <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return")
+		return nil
+	}
+}
+
+func TestStartEventHandledDuringInitialStagger(t *testing.T) {
+	t.Parallel()
+	w, mock, st, scanCh := staggerStack(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	if first := recvRef(t, scanCh); first.Image != "nginx" {
+		t.Fatalf("expected nginx first, got %s", first)
+	}
+
+	mock.messages <- events.Message{
+		Action: events.ActionStart,
+		Actor: events.Actor{
+			ID:         "container123abc",
+			Attributes: map[string]string{"name": "late", "image": "alpine:3.21"},
+		},
+	}
+
+	// The stagger is an hour: this only arrives if the event loop runs
+	// while the initial queue is still waiting.
+	if got := recvRef(t, scanCh); got.Image != "alpine" {
+		t.Fatalf("expected alpine from the start event, got %s", got)
+	}
+	if _, ok := st.Get("alpine:3.21"); !ok {
+		t.Fatal("container started during the stagger is not tracked")
+	}
+
+	cancel()
+	if err := waitRun(t, done); err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+}
+
+func TestEventsOpenedWithSince(t *testing.T) {
+	t.Parallel()
+	w, mock, _, _ := staggerStack(t)
+
+	before := time.Now().Add(-time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	deadline := time.After(5 * time.Second)
+	for len(mock.eventsCalls()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("event stream was not opened")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	_ = waitRun(t, done)
+	after := time.Now().Add(time.Second)
+
+	calls := mock.eventsCalls()
+	if len(calls) != 1 {
+		t.Fatalf("expected 1 Events call, got %d", len(calls))
+	}
+	sec, frac, ok := strings.Cut(calls[0].Since, ".")
+	if !ok || len(frac) != 9 {
+		t.Fatalf("since %q is not unix seconds with nanoseconds", calls[0].Since)
+	}
+	unix, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil {
+		t.Fatalf("since %q: %v", calls[0].Since, err)
+	}
+	if unix < before.Unix() || unix > after.Unix() {
+		t.Fatalf("since %q is not around the start of Run", calls[0].Since)
+	}
+}
+
+func TestDieEventDuringInitialStagger(t *testing.T) {
+	t.Parallel()
+	w, mock, st, scanCh := staggerStack(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	_ = recvRef(t, scanCh) // nginx; redis is still waiting for its stagger turn
+
+	mock.messages <- events.Message{
+		Action: events.ActionDie,
+		Actor: events.Actor{
+			ID:         "cache123",
+			Attributes: map[string]string{"name": "cache", "image": "redis:7"},
+		},
+	}
+
+	deadline := time.After(5 * time.Second)
+	for {
+		if _, ok := st.Get("redis:7"); !ok {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("container that died during the stagger is still tracked")
+		case <-time.After(time.Millisecond):
+		}
+	}
+
+	// A worker would pick up the queued image later: it must be skipped.
+	if st.SetScanning("redis:7") {
+		t.Fatal("orphaned image must not be scanned")
+	}
+
+	cancel()
+	_ = waitRun(t, done)
+}
+
+func TestReplayedStartForInitialContainerIsIdempotent(t *testing.T) {
+	t.Parallel()
+	w, mock, st, scanCh := staggerStack(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	_ = recvRef(t, scanCh) // nginx
+
+	// Docker replays the start of a container that was also in the listing,
+	// followed by a marker event that is handled after it.
+	mock.messages <- events.Message{
+		Action: events.ActionStart,
+		Actor: events.Actor{
+			ID:         "web123",
+			Attributes: map[string]string{"name": "web", "image": "nginx:1.25"},
+		},
+	}
+	mock.messages <- events.Message{
+		Action: events.ActionStart,
+		Actor: events.Actor{
+			ID:         "marker123",
+			Attributes: map[string]string{"name": "marker", "image": "alpine:3.21"},
+		},
+	}
+
+	if got := recvRef(t, scanCh); got.Image != "alpine" {
+		t.Fatalf("replayed start queued a duplicate scan: got %s", got)
+	}
+	if img, ok := st.Get("nginx:1.25"); !ok || img.Status != scanner.Pending {
+		t.Fatalf("nginx state changed by replay: %+v ok=%v", img, ok)
+	}
+	for _, s := range st.Snapshot() {
+		if s.Ref.Image == "nginx" && len(s.Containers) != 1 {
+			t.Fatalf("expected 1 nginx container, got %v", s.Containers)
+		}
+	}
+
+	cancel()
+	_ = waitRun(t, done)
+}
+
+func TestShutdownDuringInitialStagger(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+		{Image: "redis:7", ImageID: "sha256:ccc333", Names: []string{"/cache"}},
+	}
+	// Unbuffered and never read: the queueing goroutine blocks on its first
+	// send, so Run can only return if that goroutine honors cancellation.
+	scanCh := make(chan scanner.ImageRef)
+	w := New(mock, store.New(), scanCh, time.Hour, neverExclude, discardLogger())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	cancel()
+	if err := waitRun(t, done); err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+}
+
+func TestEventStreamErrorDuringInitialStagger(t *testing.T) {
+	t.Parallel()
+	mock := newMockDocker()
+	mock.containers = []container.Summary{
+		{Image: "nginx:1.25", ImageID: "sha256:aaa111", Names: []string{"/web"}},
+		{Image: "redis:7", ImageID: "sha256:ccc333", Names: []string{"/cache"}},
+	}
+	scanCh := make(chan scanner.ImageRef)
+	w := New(mock, store.New(), scanCh, time.Hour, neverExclude, discardLogger())
+
+	wantErr := fmt.Errorf("stream closed")
+	mock.errCh <- wantErr
+
+	done := make(chan error, 1)
+	go func() { done <- w.Run(context.Background()) }()
+
+	if err := waitRun(t, done); err == nil || err.Error() != wantErr.Error() {
+		t.Fatalf("expected %v, got %v", wantErr, err)
 	}
 }

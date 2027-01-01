@@ -27,7 +27,7 @@ docker compose -f docker-compose.dev.yml up -d --build
 | Variable | Value | Purpose |
 |----------|-------|---------|
 | VORDR_SCAN_INTERVAL | 30s | Fast rescan cycle for testing |
-| VORDR_SCAN_STAGGER | 2s | Short delay between initial scans |
+| VORDR_SCAN_STAGGER | 2s | Short delay between initial scans (overridable from the shell, Section 2.4) |
 | VORDR_SCAN_WORKERS | 2 | Parallel scan workers |
 | VORDR_LOG_LEVEL | debug | Verbose output for debugging |
 | VORDR_LOG_FORMAT | text | Human-readable logs |
@@ -192,6 +192,34 @@ Poll `/metrics` until nginx reappears (timeout: 2 minutes).
 
 - [ ] vordr logs show `event=image_discovered` followed by `event=scan_started` for nginx
 - [ ] `vordr_vulnerability_count` for nginx shows CVEs again
+
+### 2.4 Containers started and stopped during the initial stagger are not missed
+
+The initial images are queued one per `VORDR_SCAN_STAGGER`. Events during that time must still be handled. Restart vordr with a long stagger so the initial queue takes a while:
+
+```bash
+VORDR_SCAN_STAGGER=30s docker compose -f docker-compose.dev.yml up -d --force-recreate vordr
+```
+
+About 5 seconds after vordr started, while the initial queue is still waiting, run:
+
+```bash
+docker run -d --name e2e-late alpine:3.21 sleep infinity
+docker compose -f docker-compose.dev.yml stop workload-clean
+```
+
+Poll `/metrics` (timeout: 15 seconds, far less than one stagger interval).
+
+- [ ] `vordr_container_image_info` for `e2e-late` is present
+- [ ] `vordr_container_image_info` for workload-clean is no longer present
+- [ ] vordr logs show `event=image_discovered` for alpine:3.21 before the second `event=scan_started` of the initial queue
+
+Cleanup:
+
+```bash
+docker rm -f e2e-late
+docker compose -f docker-compose.dev.yml start workload-clean
+```
 
 ---
 

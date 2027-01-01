@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -39,7 +40,17 @@ func New(docker DockerClient, s *store.Store, scanCh chan<- scanner.ImageRef, st
 	}
 }
 
+// Run lists the running containers, queues their images for scanning with
+// the configured stagger and then follows container events until ctx ends.
+//
+// The event subscription starts right after the listing, not after the
+// staggered queueing, so containers that start or die while the initial
+// images are still being queued are not missed. The subscription asks
+// Docker to replay events since just before the listing, which closes the
+// gap between listing and subscribing. Replayed events are harmless:
+// store.Add and store.Remove are idempotent per container name.
 func (w *Watcher) Run(ctx context.Context) error {
+	since := formatSince(time.Now())
 	result, err := w.docker.ContainerList(ctx, client.ContainerListOptions{})
 	if err != nil {
 		return err
@@ -61,31 +72,53 @@ func (w *Watcher) Run(ctx context.Context) error {
 
 	w.logger.Info("initial container listing", "event", "initial_listing", "containers", len(result.Items), "unique_images", len(initial))
 
+	queueCtx, cancelQueue := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.queueInitial(queueCtx, initial)
+	}()
+	// Stop the queueing goroutine and wait for it, also when watch fails.
+	defer func() {
+		cancelQueue()
+		<-done
+	}()
+
+	return w.watch(ctx, since)
+}
+
+// queueInitial sends the initial images to the scan channel, one per stagger
+// interval, so a cold start does not hit Trivy with every image at once.
+func (w *Watcher) queueInitial(ctx context.Context, initial []scanner.ImageRef) {
 	for i, ref := range initial {
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return nil
+				return
 			case <-time.After(w.stagger):
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case w.scanCh <- ref:
 		}
 	}
-
-	return w.watch(ctx)
 }
 
-func (w *Watcher) watch(ctx context.Context) error {
+// formatSince renders t the way the Docker events API expects the since
+// option: unix seconds with a nanosecond fraction.
+func formatSince(t time.Time) string {
+	return fmt.Sprintf("%d.%09d", t.Unix(), t.Nanosecond())
+}
+
+func (w *Watcher) watch(ctx context.Context, since string) error {
 	f := client.Filters{}
 	f.Add("type", string(events.ContainerEventType))
 	f.Add("event", "start")
 	f.Add("event", "die")
 
-	evResult := w.docker.Events(ctx, client.EventsListOptions{Filters: f})
+	evResult := w.docker.Events(ctx, client.EventsListOptions{Since: since, Filters: f})
 
 	for {
 		select {

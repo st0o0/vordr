@@ -78,7 +78,7 @@ Docker API ──▶ Watcher ──┐
                                                        /healthz
 ```
 
-1. **Watcher** lists all running containers on startup and subscribes to Docker events. New images are queued for scanning with staggered timing.
+1. **Watcher** lists all running containers on startup and subscribes to Docker events. The initial images are queued for scanning with staggered timing; the event subscription starts right after the listing (with a replay of events since just before it), so containers that start or stop during the stagger are not missed. New images are queued for scanning as they appear.
 2. **WorkerPool** (N goroutines) reads from the scan channel, calls `trivy image --format json`, and updates the Store with results.
 3. **Scheduler** re-queues all known images at the configured interval so newly disclosed CVEs are caught.
 4. **RetryQueue** re-queues failed scans with exponential backoff, one independent deadline per image.
