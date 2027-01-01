@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/st0o0/vordr/compare/v0.2.0...v0.2.1) (2027-01-01)
+
+
+### Features
+
+* add opt-in per-finding info metric and CVE search dashboard row, keep last result during rescans ([26c0c8e](https://github.com/st0o0/vordr/commit/26c0c8e81e57626bc644d8405720da32c56dc196))
+
+
+### Documentation
+
+* archive cve-search-metrics change and sync specs ([038e86e](https://github.com/st0o0/vordr/commit/038e86e5c94631f3345d6051bd772f9247653374))
+
 ## [0.2.0](https://github.com/st0o0/vordr/compare/v0.1.0...v0.2.0) (2026-12-23)
 
 
