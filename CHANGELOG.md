@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/st0o0/vordr/compare/v0.2.1...v0.2.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **watcher:** handle container events during the initial staggered queue ([16caf87](https://github.com/st0o0/vordr/commit/16caf8737cb54d4c908a838d6cafdc396b7f3e16))
+
 ## [0.2.1](https://github.com/st0o0/vordr/compare/v0.2.0...v0.2.1) (2027-01-01)
 
 
